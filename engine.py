@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import json
+import os
 from config import LANG_MAP
 
 def get_survival_prob(age):
@@ -22,56 +23,99 @@ def get_rmd_divisor(age, rmd_start_age=73):
     }
     return table.get(age, max(1.0, 6.4 - (age - 100) * 0.4))
 
-def get_irmaa_surcharge(magi, inf_factor, num_spouses_medicare):
-    base_irmaa = 218000 * inf_factor
-    t1, t2, t3, t4, t5 = base_irmaa, base_irmaa * (272/218), base_irmaa * (340/218), base_irmaa * (408/218), base_irmaa * (750/218)
-    if magi > t5: return 5, 480 * 12 * num_spouses_medicare * inf_factor
-    if magi > t4: return 4, 440 * 12 * num_spouses_medicare * inf_factor
-    if magi > t3: return 3, 320 * 12 * num_spouses_medicare * inf_factor
-    if magi > t2: return 2, 200 * 12 * num_spouses_medicare * inf_factor
-    if magi > t1: return 1, 80 * 12 * num_spouses_medicare * inf_factor
-    return 0, 0
+# --- 2. FEDERAL TAX PARAMETERS ---
+# The figures live in data/federal.json (one block per tax year, with sources). The app's display
+# tables read them through get_federal_params too, so a yearly update only touches that file.
+def load_federal_params():
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "federal.json")
+    with open(path) as f:
+        raw = json.load(f)
+    years = {}
+    for year, block in raw["years"].items():
+        parsed = {
+            status: {
+                "brackets": [(float("inf") if limit is None else limit, pct / 100) for limit, pct in block[status]["brackets"]],
+                "ltcg": tuple(block[status]["ltcg_limits"]),
+                "std_deduction": block[status]["std_deduction"],
+                "age65_deduction": block[status]["age65_deduction"],
+                "irmaa": [tuple(tier) for tier in block[status]["irmaa_thresholds"]],
+            }
+            for status in ("MFJ", "Single", "MFS")
+        }
+        parsed["irmaa_monthly"] = [b + d for b, d in zip(block["irmaa_part_b_monthly"], block["irmaa_part_d_monthly"])]
+        years[int(year)] = parsed
+    return years, raw["niit_thresholds"]
+
+FEDERAL_PARAMS, NIIT_THRESHOLDS = load_federal_params()
+
+def get_federal_params(year, status, inflation_rate=0.0):
+    """Federal parameters for one tax year and filing status. Published years are used as-is;
+    later years are projected from the last published year; earlier years use the first."""
+    first, last = min(FEDERAL_PARAMS), max(FEDERAL_PARAMS)
+    base_year = int(min(max(year, first), last))
+    f = (1 + inflation_rate) ** max(0, year - last)
+    p = FEDERAL_PARAMS[base_year][status]
+    return {
+        "brackets": [(limit * f, rate) for limit, rate in p["brackets"]],
+        "ltcg": tuple(limit * f for limit in p["ltcg"]),
+        "std_deduction": p["std_deduction"] * f,
+        "age65_deduction": p["age65_deduction"] * f,
+        "irmaa": [(threshold * f, tier) for threshold, tier in p["irmaa"]],
+        "irmaa_monthly": [amt * f for amt in FEDERAL_PARAMS[base_year]["irmaa_monthly"]],
+        "niit_threshold": NIIT_THRESHOLDS[status],
+    }
+
+def get_standard_deduction(params, status, age_h, age_w):
+    """Standard deduction plus the age-65 addition (both spouses count only on a joint return)."""
+    num_65 = (1 if age_h >= 65 else 0) + (1 if status == "MFJ" and age_w >= 65 else 0)
+    return params["std_deduction"] + num_65 * params["age65_deduction"]
+
+def get_irmaa_surcharge(magi, params, num_on_medicare):
+    """Returns (tier, annual Part B + Part D surcharge). Simplification: uses the current year's
+    MAGI, whereas Medicare actually looks back two years."""
+    tier = 0
+    for threshold, t in params["irmaa"]:
+        # The top tier starts AT its threshold; the others start above it.
+        if magi > threshold or (t == 5 and magi >= threshold):
+            tier = t
+    if tier == 0:
+        return 0, 0
+    return tier, params["irmaa_monthly"][tier - 1] * 12 * num_on_medicare
 
 # --- 3. CORE CALCULATORS ---
-def calculate_comprehensive_tax(ordinary_taxable, qd_ltcg_total, magi, inf_factor, taxable_ss, status, year_idx):
+def calculate_comprehensive_tax(ordinary_taxable, qd_ltcg_total, agi, investment_income, params):
+    """Ordinary + capital gains + NIIT. `agi` excludes muni interest. `investment_income` is
+    dividends, taxable interest and gains only: IRA withdrawals, Roth conversions, salary and
+    Social Security are not net investment income (IRC 1411)."""
     ord_tax = 0
-    if status == "MFJ":
-        brackets = [(23200, 0.10), (94300, 0.12), (201050, 0.22), (383900, 0.24)]
-        top_rate = 0.32
-    else: 
-        brackets = [(11600, 0.10), (47150, 0.12), (100525, 0.22), (191950, 0.24)]
-        top_rate = 0.32
-
     prev_limit = 0
-    for limit, rate in brackets:
-        adj_limit = limit * inf_factor
-        taxable_in_bracket = min(ordinary_taxable, adj_limit) - prev_limit
-        if taxable_in_bracket > 0:
-            ord_tax += taxable_in_bracket * rate
-        prev_limit = adj_limit
-    if ordinary_taxable > prev_limit:
-        ord_tax += (ordinary_taxable - prev_limit) * top_rate
+    for limit, rate in params["brackets"]:
+        taxable_in_bracket = min(ordinary_taxable, limit) - prev_limit
+        if taxable_in_bracket <= 0:
+            break
+        ord_tax += taxable_in_bracket * rate
+        prev_limit = limit
 
-    if status == "MFJ":
-        zero_limit = 94050 * inf_factor
-        fifteen_limit = 583750 * inf_factor
-    else: 
-        zero_limit = 47025 * inf_factor
-        fifteen_limit = 291850 * inf_factor
-    
+    zero_limit, fifteen_limit = params["ltcg"]
     ltcg_in_zero = max(0, min(qd_ltcg_total, zero_limit - ordinary_taxable))
     ltcg_in_fifteen = max(0, min(qd_ltcg_total - ltcg_in_zero, fifteen_limit - max(ordinary_taxable, zero_limit)))
     ltcg_in_twenty = max(0, qd_ltcg_total - ltcg_in_zero - ltcg_in_fifteen)
-    
     ltcg_tax = (ltcg_in_fifteen * 0.15) + (ltcg_in_twenty * 0.20)
 
-    niit_threshold = (250000 if status == "MFJ" else 200000 if status == "Single" else 125000) * inf_factor
-    tax_niit = 0
-    if magi > niit_threshold:
-        investment_income = qd_ltcg_total + max(0, (ordinary_taxable - taxable_ss))
-        tax_niit = min(investment_income, magi - niit_threshold) * 0.038
-        
+    tax_niit = max(0, min(investment_income, agi - params["niit_threshold"])) * 0.038
+
     return ord_tax + ltcg_tax + tax_niit
+
+def calculate_taxable_ss(total_ss, other_income, status):
+    """Taxable part of Social Security. `other_income` includes muni interest. The thresholds
+    are statutory and never inflation-indexed."""
+    base, upper, tier1_max = (32000, 44000, 6000) if status == "MFJ" else (25000, 34000, 4500)
+    combined_income = other_income + 0.5 * total_ss
+    if combined_income <= base:
+        return 0
+    if combined_income <= upper:
+        return min(0.5 * total_ss, 0.5 * (combined_income - base))
+    return min(0.85 * total_ss, min(tier1_max, 0.5 * total_ss) + 0.85 * (combined_income - upper))
 
 @st.cache_data
 def calculate_roadmap(
@@ -99,8 +143,8 @@ def calculate_roadmap(
     actual_ss_h_start = ss_start_h if ss_start_h is not None else ss_h_start
     actual_ss_w_start = ss_start_w if ss_start_w is not None else ss_w_start
 
-    birth_year_h = 2026 - h_age_at_retire
-    birth_year_w = 2026 - w_age_at_retire
+    birth_year_h = retire_year - h_age_at_retire
+    birth_year_w = retire_year - w_age_at_retire
     rmd_age_h = 75 if birth_year_h >= 1960 else 73
     rmd_age_w = 75 if birth_year_w >= 1960 else 73
 
@@ -110,6 +154,7 @@ def calculate_roadmap(
         year = retire_year + i
         age_h, age_w = h_age_at_retire + i, w_age_at_retire + i
         inf_factor = (1 + inflation_rate) ** i
+        params = get_federal_params(year, tax_status, inflation_rate)
         ev = []
         
         # Survival Probabilities
@@ -151,44 +196,35 @@ def calculate_roadmap(
         # Taxable bond interest is always ordinary income -- never eligible for qualified rates.
         ord_div = taxable_div_in * (1 - qd_perc) + taxable_bond_in
 
-        combined_income = salary + ord_div + qual_div + sim_annual_ltcg + active_conversion + total_rmd + muni_int_in + (total_ss * 0.5)
-        taxable_ss = 0
-        if tax_status == "MFJ":
-            if combined_income > 44000:
-                taxable_ss = min(0.85 * total_ss, 6000 + 0.85 * (combined_income - 44000))
-            elif combined_income > 32000:
-                taxable_ss = min(0.5 * total_ss, 0.5 * (combined_income - 32000))
-        else:
-            if combined_income > 34000:
-                taxable_ss = min(0.85 * total_ss, 4500 + 0.85 * (combined_income - 34000))
-            elif combined_income > 25000:
-                taxable_ss = min(0.5 * total_ss, 0.5 * (combined_income - 25000))
-                
-        ordinary_gross = salary + ord_div + taxable_ss + active_conversion + total_rmd
         qd_ltcg_total = qual_div + sim_annual_ltcg
-        magi = ordinary_gross + qd_ltcg_total + muni_int_in
-        
-        num_spouses_medicare = (1 if age_h >= 65 else 0) + (1 if age_w >= 65 else 0)
-        irmaa_tier, irmaa_surcharge = get_irmaa_surcharge(magi, inf_factor, num_spouses_medicare)
-
-        base_deduct = 32200 if tax_status == "MFJ" else 16100
-        extra_deduct = 0
-        if tax_status == "MFJ":
-            if age_h >= 65: extra_deduct += 1650
-            if age_w >= 65: extra_deduct += 1650
-        else:
-            if age_h >= 65: extra_deduct += 1950 
-        
-        deduct = (base_deduct + extra_deduct) * inf_factor
-        
+        investment_income = qd_ltcg_total + ord_div
+        # A Single/MFS return covers one person, matching the age-65 deduction.
+        num_on_medicare = (1 if age_h >= 65 else 0) + (1 if tax_status == "MFJ" and age_w >= 65 else 0)
         num_seniors_over_65 = (1 if age_h >= 65 else 0) + (1 if age_w >= 65 else 0)
-        obbba_deduct = calculate_obbba_senior_deduction(magi, tax_status, num_seniors_over_65, year)
-        
-        total_tax_deductions = deduct + obbba_deduct
-        ord_taxable = max(0.0, ordinary_gross - total_tax_deductions)
-        
-        fed_tax = calculate_comprehensive_tax(ord_taxable, qd_ltcg_total, magi, inf_factor, taxable_ss, tax_status, i)
-        
+        std_deduct = get_standard_deduction(params, tax_status, age_h, age_w)
+
+        def _tax_picture(extra_ira):
+            """Full-year tax with `extra_ira` of spending withdrawals on top of RMDs and conversions.
+            Everything income-dependent is recomputed: taxable SS, deductions, NIIT and IRMAA.
+            Returns (magi, fed_tax, irmaa_tier, irmaa_surcharge, obbba_deduct)."""
+            ira_ordinary = active_conversion + total_rmd + extra_ira
+            taxable_ss = calculate_taxable_ss(
+                total_ss, salary + ord_div + qd_ltcg_total + ira_ordinary + muni_int_in, tax_status)
+            ordinary_gross = salary + ord_div + taxable_ss + ira_ordinary
+            # AGI excludes muni interest; the MAGI used for IRMAA adds it back.
+            agi = ordinary_gross + qd_ltcg_total
+            magi = agi + muni_int_in
+            obbba = calculate_obbba_senior_deduction(agi, tax_status, num_seniors_over_65, year)
+            deductions = std_deduct + obbba
+            # Deductions not used up by ordinary income reduce taxable capital gains.
+            ord_taxable = max(0.0, ordinary_gross - deductions)
+            gains_taxable = max(0.0, qd_ltcg_total - max(0.0, deductions - ordinary_gross))
+            tax = calculate_comprehensive_tax(ord_taxable, gains_taxable, agi, investment_income, params)
+            tier, surcharge = get_irmaa_surcharge(magi, params, num_on_medicare)
+            return magi, tax, tier, surcharge, obbba
+
+        magi, fed_tax, irmaa_tier, irmaa_surcharge, obbba_deduct = _tax_picture(0)
+
         target_expense = (annual_expense * inf_factor) + fed_tax + irmaa_surcharge       
         available_cash = total_ss + salary + taxable_div_in + taxable_bond_in + sim_annual_ltcg + muni_int_in + total_rmd
         shortfall = max(0, target_expense - available_cash)
@@ -202,25 +238,22 @@ def calculate_roadmap(
         from_roth = 0
 
         def _withdraw_ira(need):
-            nonlocal ord_taxable, magi, fed_tax, irmaa_tier, irmaa_surcharge, target_expense
-            if need <= 0 or (cur_ira_h + cur_ira_w) <= 0:
+            """Withdraw enough from the IRA to cover `need` plus the tax and IRMAA it triggers."""
+            nonlocal magi, fed_tax, irmaa_tier, irmaa_surcharge, obbba_deduct, target_expense
+            # RMDs and conversions have already claimed part of this year's balance.
+            ira_available = max(0, cur_ira_h + cur_ira_w - total_rmd - active_conversion)
+            if need <= 0 or ira_available <= 0:
                 return 0
-            gross_needed = need
-            for _ in range(5):
-                test_ord = ord_taxable + gross_needed
-                test_magi = magi + gross_needed
-                test_fed_tax = calculate_comprehensive_tax(test_ord, qd_ltcg_total, test_magi, inf_factor, taxable_ss, tax_status, i)
-                _, test_irmaa_sur = get_irmaa_surcharge(test_magi, inf_factor, num_spouses_medicare)
-                extra_tax = test_fed_tax - fed_tax
-                extra_irmaa = test_irmaa_sur - irmaa_surcharge
-                gross_needed = need + extra_tax + extra_irmaa
-                if gross_needed >= (cur_ira_h + cur_ira_w):
-                    gross_needed = cur_ira_h + cur_ira_w
+            cost_before = fed_tax + irmaa_surcharge
+            gross_needed = min(need, ira_available)
+            for _ in range(50):
+                _, test_tax, _, test_irmaa, _ = _tax_picture(gross_needed)
+                updated = min(need + test_tax + test_irmaa - cost_before, ira_available)
+                converged = abs(updated - gross_needed) < 0.01
+                gross_needed = updated
+                if converged:
                     break
-            ord_taxable += gross_needed
-            magi += gross_needed
-            fed_tax = calculate_comprehensive_tax(ord_taxable, qd_ltcg_total, magi, inf_factor, taxable_ss, tax_status, i)
-            irmaa_tier, irmaa_surcharge = get_irmaa_surcharge(magi, inf_factor, num_spouses_medicare)
+            magi, fed_tax, irmaa_tier, irmaa_surcharge, obbba_deduct = _tax_picture(gross_needed)
             target_expense = (annual_expense * inf_factor) + fed_tax + irmaa_surcharge
             return gross_needed
 
@@ -324,7 +357,7 @@ def calculate_roadmap(
         })
     return pd.DataFrame(rows)
 
-def calculate_obbba_senior_deduction(magi, filing_status, num_seniors_over_65, year):
+def calculate_obbba_senior_deduction(agi, filing_status, num_seniors_over_65, year):
     """Calculates the phased-out OBBBA Senior Tax Deduction (temporary 2025-2028)."""
     if year > 2028:
         return 0.0  # Sunsets after 2028
@@ -339,7 +372,7 @@ def calculate_obbba_senior_deduction(magi, filing_status, num_seniors_over_65, y
     else:
         return 0.0
 
-    excess_magi = max(0.0, magi - threshold)
+    excess_magi = max(0.0, agi - threshold)
     reduction_per_person = excess_magi * 0.06
     
     total_deduction = 0.0

@@ -2,7 +2,7 @@
   "meta": {"name": "Washington", "abbr": "WA"},
   "income_tax": {
     "type": "none",
-    "note": "No tax on wages, retirement-account withdrawals, or pensions."
+    "note": "No tax on wages, retirement-account withdrawals, or pensions through 2027; see high_income_tax for 2028 onward."
   },
   "capital_gains_excise": {
     "value": {"standard_deduction": 278000, "brackets": [[0, 7.0], [1000000, 9.9]]},
@@ -11,13 +11,20 @@
     "source": "https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax",
     "note": "7% on WA long-term capital gains above the standard deduction; an additional 2.9% (9.9% combined) applies above $1,000,000 of gain (flat, not inflation-indexed). Applies identically regardless of filing status -- no single/MFJ split. Retirement-account withdrawals and real estate sales are explicitly exempt. 2026 standard deduction not yet published by WA DOR at research time; $278,000 (2025) used as most recent confirmed."
   },
+  "high_income_tax": {
+    "value": {"start_year": 2028, "rate_pct": 9.9, "standard_deduction": 1000000},
+    "unit": "% of federal AGI above a per-household (not per-spouse) standard deduction $",
+    "as_of": "2026-12",
+    "source": "https://dor.wa.gov/taxes-rates/income-tax",
+    "note": "Starting January 1, 2028, a 9.9% tax applies to household income above $1 million (ESSB 6346; voters rejected repeal in Nov 2026). It starts from federal AGI, so large IRA withdrawals and Roth conversions count toward the $1 million. Capital gains excise tax paid is credited against it. Included in the estimate when the retirement year is 2028 or later. Not modeled: charitable deduction, out-of-state muni interest, US Treasury interest exclusion, inflation indexing from 2029."
+  },
   "social_security": {
     "taxable": {"value": false, "unit": "boolean", "as_of": "2026-01", "source": "https://dor.wa.gov/"},
-    "note": "No state income tax exists, so Social Security is not taxed."
+    "note": "Social Security is not taxed through 2027. From 2028, its federally taxable portion counts toward the $1 million high-income tax threshold."
   },
   "retirement_income": {
     "treatment": {"value": "exempt", "unit": "exempt/ordinary/partial", "as_of": "2026-01", "source": "https://dor.wa.gov/taxes-rates/other-taxes/capital-gains-tax"},
-    "note": "No income tax; and IRA/401(k)/pension withdrawals are also explicitly carved out of the capital gains excise tax."
+    "note": "No income tax through 2027 (from 2028, only household income above $1 million is taxed); IRA/401(k)/pension withdrawals are also explicitly carved out of the capital gains excise tax."
   },
   "senior_tax_credits": {
     "note": "No income tax exists to give a break against.",
