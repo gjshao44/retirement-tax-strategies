@@ -24,7 +24,8 @@
       "WebFetch(domain:ustax.tools)",
       "Bash(python3 *)",
       "Bash(chromium-cli --help)",
-      "Bash(node -e \"require\\('playwright'\\); console.log\\('node playwright OK'\\)\")"
+      "Bash(node -e \"require\\('playwright'\\); console.log\\('node playwright OK'\\)\")",
+      "Bash(.venv/bin/python *)"
     ]
   }
 }
