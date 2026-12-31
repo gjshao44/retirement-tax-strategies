@@ -1604,15 +1604,19 @@ with tab_whatif:
         shown_colors = [color_range[mc_gp_labels.index(lbl)] for lbl in mc_profiles_shown]
         color_scale = alt.Scale(domain=mc_profiles_shown, range=shown_colors)
 
+        # Y-axis gridlines disabled: at low opacity they peek through the overlapping
+        # translucent bands unevenly (more layers stacked = more the grid line is dimmed),
+        # which reads as a spurious extra line paralleling whichever median line sits near
+        # a tick value -- most visible in dark theme where the grid color has strong contrast.
         base_lines = alt.Chart(df_mc).mark_line(strokeWidth=2.5).encode(
             x=alt.X('Year:Q', title="Year", axis=alt.Axis(format='d')),
-            y=alt.Y('Median:Q', title="Expected Net Worth ($)", scale=alt.Scale(zero=False), axis=alt.Axis(format='$.3s')),
+            y=alt.Y('Median:Q', title="Expected Net Worth ($)", scale=alt.Scale(zero=False), axis=alt.Axis(format='$.3s', grid=False)),
             color=alt.Color('Profile:N', scale=color_scale, sort=mc_profiles_shown, legend=alt.Legend(title="Growth Profile")),
             tooltip=[alt.Tooltip('Year:Q', format='d'), alt.Tooltip('Median:Q', title="Median", format='$,.0f'), alt.Tooltip('P10:Q', title="10th Pctl", format='$,.0f'), alt.Tooltip('Profile:N')]
         )
         bands = alt.Chart(df_mc).mark_area(opacity=0.15).encode(
             x=alt.X('Year:Q', axis=alt.Axis(format='d')),
-            y=alt.Y('P10:Q', title=""),
+            y=alt.Y('P10:Q', title="", axis=alt.Axis(grid=False)),
             y2='Median:Q',
             fill=alt.Fill('Profile:N', scale=color_scale, sort=mc_profiles_shown, legend=None),
             tooltip=alt.value(None)
@@ -1781,13 +1785,17 @@ with tab_roadmap:
 
     # --- Net Worth Trajectory Chart (Strategy vs Idle vs Optimal) ---
     st.divider()
+    # Draw order matters here: when two scenarios' trajectories coincide (e.g. "Your Plan"
+    # matches "Do Nothing" at $0 Roth conversion), whichever is drawn last wins the pixels.
+    # Baseline/Optimal go first so the solid "Your Plan" line is always drawn on top instead
+    # of a later dashed line punching gaps through it (a "double line" candy-cane artifact).
     plan_chart_data = []
-    for _, row in df_active.iterrows():
-        plan_chart_data.append({"Year": row["Year"], "Expected Net Worth": row["Expected Net Worth"], "Scenario": t["kpi_strategy"]})
     for _, row in df_baseline.iterrows():
         plan_chart_data.append({"Year": row["Year"], "Expected Net Worth": row["Expected Net Worth"], "Scenario": t["kpi_baseline"]})
     for _, row in df_optimal.iterrows():
         plan_chart_data.append({"Year": row["Year"], "Expected Net Worth": row["Expected Net Worth"], "Scenario": t["kpi_optimum"]})
+    for _, row in df_active.iterrows():
+        plan_chart_data.append({"Year": row["Year"], "Expected Net Worth": row["Expected Net Worth"], "Scenario": t["kpi_strategy"]})
     df_plan_chart = pd.DataFrame(plan_chart_data)
     plan_order = [t["kpi_strategy"], t["kpi_optimum"], t["kpi_baseline"]]
 
