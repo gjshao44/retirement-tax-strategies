@@ -31,12 +31,16 @@ def load_all_states() -> dict:
     return states
 
 
-def fact_value(section, key, default=None):
-    """Extract a fact's `value`; passes through non-fact/missing values as default."""
+def fact_value(section, key, default=None, year=None):
+    """Extract a fact's `value`; passes through non-fact/missing values as default.
+    With `year`, an optional `by_year` map ({"2027": 3.49}) overrides `value` from that year on."""
     if not isinstance(section, dict):
         return default
     fact = section.get(key)
     if isinstance(fact, dict):
+        effective = [y for y in fact.get("by_year", {}) if year is not None and int(y) <= year]
+        if effective:
+            return fact["by_year"][max(effective, key=int)]
         return fact.get("value", default)
     return default
 
@@ -83,7 +87,7 @@ def _any_qualifying(h_age, w_age, tax_status, threshold):
 
 def compute_state_tax(state_data: dict, tax_status: str, h_age: float, w_age: float,
                        income: dict, home_value: float = 0.0,
-                       property_rate_basis: str = "avg") -> dict:
+                       property_rate_basis: str = "avg", tax_year: int = None) -> dict:
     """income keys (all annual $, current-year/Year-1 picture): salary, ordinary_other
     (taxable bond interest + non-qualified dividend portion), qualified_dividends, capital_gains,
     ira_income (RMDs + discretionary IRA/401k withdrawals + Roth conversion -- all ordinary,
@@ -93,6 +97,8 @@ def compute_state_tax(state_data: dict, tax_status: str, h_age: float, w_age: fl
     "new_buyer" uses the state's alternate rate fact (see get_alt_property_rate_key) when
     that state has one -- CA/FL/TX price in a fresh purchase-year assessment, OR/PA price
     in a newly-built/recently-reassessed property -- falling back to "avg" otherwise.
+
+    tax_year: selects enacted future-year law (a fact's `by_year`, WA's 2028 high-income tax).
 
     Returns a dict with income_tax, property_tax, total_tax, and a breakdown for display.
     """
@@ -122,6 +128,16 @@ def compute_state_tax(state_data: dict, tax_status: str, h_age: float, w_age: fl
             breakdown["capital_gains_excise_tax"] = wa_tax
         else:
             breakdown["income_tax"] = 0.0
+
+        # WA only: 9.9% on federal AGI above a flat household deduction, starting 2028, with a
+        # credit for the capital gains excise tax already paid.
+        hit = state_data.get("high_income_tax")
+        if hit and tax_year is not None and tax_year >= hit["value"]["start_year"]:
+            hv = hit["value"]
+            hi_tax = max(0.0, income.get("federal_agi", 0.0) - hv["standard_deduction"]) * (hv["rate_pct"] / 100.0)
+            hi_tax = max(0.0, hi_tax - income_tax)
+            income_tax += hi_tax
+            breakdown["high_income_tax"] = hi_tax
     else:
         ss_taxable = fact_value(state_data.get("social_security", {}), "taxable", False)
         ri = state_data.get("retirement_income", {}) or {}
@@ -195,7 +211,7 @@ def compute_state_tax(state_data: dict, tax_status: str, h_age: float, w_age: fl
         breakdown["num_65_plus"] = num_65
 
         if tax_type == "flat":
-            rate = fact_value(tc, "flat_rate_pct", 0) or 0
+            rate = fact_value(tc, "flat_rate_pct", 0, year=tax_year) or 0
             income_tax = taxable * (rate / 100.0)
         elif tax_type == "progressive":
             brackets = fact_value(tc, "brackets_mfj" if tax_status == "MFJ" else "brackets_single", [[0, 0]])

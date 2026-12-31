@@ -2,7 +2,7 @@
   "meta": {"name": "North Carolina", "abbr": "NC"},
   "income_tax": {
     "type": "flat",
-    "flat_rate_pct": {"value": 3.99, "unit": "% flat, all filers", "as_of": "2026-01", "source": "https://www.ncdor.gov/taxes-forms/individual-income-tax/tax-rate-schedules"},
+    "flat_rate_pct": {"value": 3.99, "by_year": {"2027": 3.49}, "unit": "% flat, all filers", "as_of": "2026-12", "note": "3.49% for 2027-2029 under S.L. 2026-41 (https://taxpayers.net/guides/state-income-tax-changes-2027).", "source": "https://www.ncdor.gov/taxes-forms/individual-income-tax/tax-rate-schedules"},
     "standard_deduction_single": {"value": 12750, "unit": "$", "as_of": "2025-01", "source": "https://www.ncdor.gov/taxes-forms/individual-income-tax/filing-topics/north-carolina-standard-deduction-or-north-carolina-itemized-deductions", "note": "2025 figure carried forward; NCDOR had not published a separate 2026 amount at time of research."},
     "standard_deduction_mfj": {"value": 25500, "unit": "$", "as_of": "2025-01", "source": "https://www.ncdor.gov/taxes-forms/individual-income-tax/filing-topics/north-carolina-standard-deduction-or-north-carolina-itemized-deductions"},
     "senior_addl_deduction_per_person": {"value": 0, "unit": "$", "as_of": "2025-01", "source": "", "note": "No additional NC standard deduction for age 65+; NC has not adopted the federal OBBBA senior deduction."}

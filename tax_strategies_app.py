@@ -4,7 +4,7 @@ import altair as alt
 import numpy as np
 import json
 from datetime import datetime
-from engine import calculate_roadmap, calculate_comprehensive_tax
+from engine import calculate_roadmap, get_federal_params, get_standard_deduction
 from config import LANG_MAP
 import state_tax as stx
 
@@ -943,32 +943,13 @@ with tab_lab:
 
     # --- Bracket Impact (reference) ---
     with st.expander(f"📋 Reference: {t['lab_bracket_h']}"):
-        base_deduct_lab = 32200 if tax_status == "MFJ" else 16100
-        extra_deduct_lab = 0
-        if tax_status == "MFJ":
-            if h_age_at_retire >= 65: extra_deduct_lab += 1650
-            if w_age_at_retire >= 65: extra_deduct_lab += 1650
-        else:
-            if h_age_at_retire >= 65: extra_deduct_lab += 1950
-        total_deduction = base_deduct_lab + extra_deduct_lab
+        lab_params = get_federal_params(retire_year, tax_status, inflation_rate)
+        total_deduction = get_standard_deduction(lab_params, tax_status, h_age_at_retire, w_age_at_retire)
 
         other_income = taxable_div_in * (1 - qd_perc) + taxable_bond_in
-        if tax_status == "MFJ":
-            brackets_display = [
-                ("0% (standard deduction)", 0, total_deduction),
-                ("10%", total_deduction, total_deduction + 23200),
-                ("12%", total_deduction + 23200, total_deduction + 94300),
-                ("22%", total_deduction + 94300, total_deduction + 201050),
-                ("24%", total_deduction + 201050, total_deduction + 383900),
-            ]
-        else:
-            brackets_display = [
-                ("0% (standard deduction)", 0, total_deduction),
-                ("10%", total_deduction, total_deduction + 11600),
-                ("12%", total_deduction + 11600, total_deduction + 47150),
-                ("22%", total_deduction + 47150, total_deduction + 100525),
-                ("24%", total_deduction + 100525, total_deduction + 191950),
-            ]
+        brackets_display = [("0% (standard deduction)", 0, total_deduction)]
+        for limit, rate in lab_params["brackets"]:
+            brackets_display.append((f"{rate:.0%}", brackets_display[-1][2], total_deduction + limit))
 
         optimal_conv = best_amt_for_calc
         gross_with_conv = other_income + optimal_conv
@@ -981,7 +962,7 @@ with tab_lab:
                     fills = f"${amt_in_bracket:,.0f}"
             bracket_rows.append({
                 "Bracket": bracket_name,
-                "Income Range": f"${low:,.0f} – ${high:,.0f}",
+                "Income Range": f"${low:,.0f} – ${high:,.0f}" if high != float("inf") else f"Over ${low:,.0f}",
                 "Filled By": fills if fills else "—",
             })
 
@@ -1125,17 +1106,16 @@ with tab_muni:
     st.divider()
     st.subheader(t["muni_irmaa_h"])
     st.caption(t["muni_irmaa_desc"])
-    # Tier thresholds match engine.get_irmaa_surcharge (Year 1, no inflation adjustment yet).
-    irmaa_tier_thresholds = [218000, 272000, 340000, 408000, 750000]
-    irmaa_tier_surcharge = {0: "\\$0", 1: "\\$80", 2: "\\$200", 3: "\\$320", 4: "\\$440", 5: "\\$480+"}
+    irmaa_params = get_federal_params(retire_year, tax_status, inflation_rate)
+    irmaa_tier_surcharge = {0: "\\$0", **{n: f"\\${amt:,.0f}" for n, amt in enumerate(irmaa_params["irmaa_monthly"], start=1)}}
     yr1_irmaa_tier = int(df_yr1.iloc[0]["irmaa_tier"])
 
-    st.markdown(f"Your Year 1 MAGI: **{yr1_magi:,.0f}** | Current IRMAA Tier: **{yr1_irmaa_tier}** ({irmaa_tier_surcharge[yr1_irmaa_tier]}/mo per person on Medicare)")
+    st.markdown(f"Your Year 1 MAGI: **{yr1_magi:,.0f}** | Current IRMAA Tier: **{yr1_irmaa_tier}** ({irmaa_tier_surcharge[yr1_irmaa_tier]}/mo per person on Medicare, Part B + Part D)")
     if yr1_irmaa_tier >= 5:
         st.warning("You're already at the top IRMAA tier (Tier 5) -- there's no higher surcharge tier to worry about, but this is the maximum premium bracket. Note: muni interest is included in MAGI, so increasing munis will not lower your tier.")
     else:
-        next_tier = yr1_irmaa_tier + 1
-        headroom = irmaa_tier_thresholds[yr1_irmaa_tier] - yr1_magi
+        next_threshold, next_tier = next((th, n) for th, n in irmaa_params["irmaa"] if n > yr1_irmaa_tier)
+        headroom = next_threshold - yr1_magi
         if yr1_irmaa_tier == 0:
             st.success(f"You have {headroom:,.0f} of MAGI headroom before Tier {next_tier} ({irmaa_tier_surcharge[next_tier]}/mo per person) triggers. Muni income keeps AGI lower, potentially allowing larger Roth conversions within this headroom.")
         else:
@@ -1171,19 +1151,9 @@ with tab_cg:
     st.caption(t["cg_desc"])
 
     # --- Calculate 0% bracket capacity ---
-    if tax_status == "MFJ":
-        cg_zero_limit = 94050
-    else:
-        cg_zero_limit = 47025
-
-    base_deduct_cg = 32200 if tax_status == "MFJ" else 16100
-    extra_deduct_cg = 0
-    if tax_status == "MFJ":
-        if h_age_at_retire >= 65: extra_deduct_cg += 1650
-        if w_age_at_retire >= 65: extra_deduct_cg += 1650
-    else:
-        if h_age_at_retire >= 65: extra_deduct_cg += 1950
-    total_deduct_cg = base_deduct_cg + extra_deduct_cg
+    cg_params = get_federal_params(retire_year, tax_status, inflation_rate)
+    cg_zero_limit = cg_params["ltcg"][0]
+    total_deduct_cg = get_standard_deduction(cg_params, tax_status, h_age_at_retire, w_age_at_retire)
 
     # Year 1 ordinary income (excluding cap gains) to find 0% capacity
     df_cg_base = calculate_roadmap(**{**core_args, "annual_ltcg": 0})
@@ -1283,12 +1253,13 @@ with tab_cg:
     # --- Reference table ---
     st.divider()
     st.subheader(t["cg_ref_h"])
-    cg_ref_data = [
-        {"Rate": "0%", "Single": "$0 – $47,025", "MFJ": "$0 – $94,050"},
-        {"Rate": "15%", "Single": "$47,026 – $291,850", "MFJ": "$94,051 – $583,750"},
-        {"Rate": "20%", "Single": "Over $291,850", "MFJ": "Over $583,750"},
-        {"Rate": "3.8% NIIT", "Single": "MAGI > $200,000", "MFJ": "MAGI > $250,000"},
-    ]
+    cg_ref_data = [{"Rate": r} for r in ("0%", "15%", "20%", "3.8% NIIT")]
+    for ref_status in ("Single", "MFJ"):
+        ref_params = get_federal_params(retire_year, ref_status, inflation_rate)
+        ref_zero, ref_fifteen = ref_params["ltcg"]
+        ref_ranges = [f"$0 – ${ref_zero:,.0f}", f"${ref_zero + 1:,.0f} – ${ref_fifteen:,.0f}", f"Over ${ref_fifteen:,.0f}", f"MAGI > ${ref_params['niit_threshold']:,.0f}"]
+        for ref_row, ref_range in zip(cg_ref_data, ref_ranges):
+            ref_row[ref_status] = ref_range
     st.dataframe(pd.DataFrame(cg_ref_data), width='stretch', hide_index=True)
 
 def _esc_md_dollars(text):
@@ -1327,7 +1298,7 @@ with tab_state:
         "total_ss": (ss_h_monthly + ss_w_monthly) * 12,
         "federal_tax_liability": yr1_fed_tax,
         # Federal AGI excludes muni interest (unlike this app's "OUT: MAGI", which adds it
-        # back for IRMAA/NIIT purposes) -- subtract it back out to match Form 1040 line 11.
+        # back for IRMAA purposes) -- subtract it back out to match Form 1040 line 11.
         "federal_agi": yr1_magi - muni_int_in,
     }
 
@@ -1356,7 +1327,7 @@ with tab_state:
     for abbr in stx.STATE_ORDER:
         result = stx.compute_state_tax(
             all_states_data[abbr], tax_status, h_age_at_retire, w_age_at_retire, income_inputs, home_value,
-            property_rate_basis=property_rate_basis,
+            property_rate_basis=property_rate_basis, tax_year=retire_year,
         )
         state_results[abbr] = result
         state_rows.append({
@@ -1465,6 +1436,8 @@ with tab_state:
 
         if income_tax_type == "none":
             st.markdown(f"**{t['state_no_income_tax']}**")
+        if sd.get("high_income_tax"):
+            st.caption(_esc_md_dollars(sd["high_income_tax"]["note"]))
 
     with st.expander(t["state_senior_credit_label"]):
         credit_section = sd.get("senior_tax_credits", {})

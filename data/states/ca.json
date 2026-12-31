@@ -3,23 +3,23 @@
   "income_tax": {
     "type": "progressive",
     "brackets_single": {
-      "value": [[0, 1.0], [11079, 2.0], [26265, 4.0], [41453, 6.0], [57543, 8.0], [72725, 9.3], [371480, 10.3], [445772, 11.3], [742953, 12.3]],
-      "unit": "threshold $ / marginal rate %", "as_of": "2025-01",
-      "source": "https://www.ftb.ca.gov/forms/2025/2025-540-tax-rate-schedules.pdf",
-      "note": "FTB had not yet published official 2026 Schedule X/Y at time of research; 2025 schedule used as most recent confirmed."
+      "value": [[0, 1.0], [11456, 2.0], [27157, 4.0], [42861, 6.0], [59498, 8.0], [75197, 9.3], [384109, 10.3], [460927, 11.3], [768213, 12.3]],
+      "unit": "threshold $ / marginal rate %", "as_of": "2026-12",
+      "source": "https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html",
+      "note": "2026 figures taken from search summaries of FTB Tax News (Oct 2026) and secondary sites, not read directly from the FTB schedule; joint thresholds are double the single ones."
     },
     "brackets_mfj": {
-      "value": [[0, 1.0], [22159, 2.0], [52529, 4.0], [82905, 6.0], [115085, 8.0], [145449, 9.3], [742959, 10.3], [891543, 11.3], [1485906, 12.3]],
-      "unit": "threshold $ / marginal rate %", "as_of": "2025-01",
-      "source": "https://www.ftb.ca.gov/forms/2025/2025-540-tax-rate-schedules.pdf"
+      "value": [[0, 1.0], [22912, 2.0], [54314, 4.0], [85722, 6.0], [118996, 8.0], [150394, 9.3], [768218, 10.3], [921854, 11.3], [1536426, 12.3]],
+      "unit": "threshold $ / marginal rate %", "as_of": "2026-12",
+      "source": "https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html"
     },
     "surtax": {
       "value": {"threshold": 1000000, "rate_pct": 1.0}, "unit": "extra % on taxable income above threshold, same threshold for all filing statuses",
       "as_of": "2025-01", "source": "https://www.ftb.ca.gov/forms/2025/2025-540-tax-rate-schedules.pdf",
       "note": "Mental Health Services Tax; brings the effective top marginal rate to 13.3%."
     },
-    "standard_deduction_single": {"value": 5706, "unit": "$", "as_of": "2025-01", "source": "https://www.ftb.ca.gov/file/personal/deductions/index.html"},
-    "standard_deduction_mfj": {"value": 11412, "unit": "$", "as_of": "2025-01", "source": "https://www.ftb.ca.gov/file/personal/deductions/index.html"},
+    "standard_deduction_single": {"value": 5900, "unit": "$", "as_of": "2026-12", "source": "https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html"},
+    "standard_deduction_mfj": {"value": 11800, "unit": "$", "as_of": "2026-12", "source": "https://www.ftb.ca.gov/about-ftb/newsroom/tax-news/2026/10.html"},
     "senior_addl_deduction_per_person": {"value": 0, "unit": "$", "as_of": "2025-01", "source": "https://www.ftb.ca.gov/file/personal/deductions/index.html", "note": "CA has no additional standard deduction for 65+; instead gives a small nonrefundable Senior Exemption Credit ($153 single, $306 MFJ, 2025) -- see senior_tax_credits below. Not applied to the computed estimate."}
   },
   "social_security": {

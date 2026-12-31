@@ -1,0 +1,65 @@
+{
+  "notes": {
+    "adding_a_year": "Copy the latest year block and update it from the IRS inflation Rev. Proc. (usually October-November) and the CMS Medicare premium notice (usually November). Later years are projected from the last block using the app's inflation setting.",
+    "brackets": "[upper limit of taxable income $, marginal rate %]; null = no upper limit",
+    "ltcg_limits": "[top of the 0% capital gains bracket $, top of the 15% bracket $]",
+    "age65_deduction": "added to the standard deduction per person age 65+ $",
+    "irmaa_thresholds": "[MAGI $, tier]; MFS filers skip straight to tier 4",
+    "irmaa_part_b_monthly / irmaa_part_d_monthly": "surcharge per person for tiers 1-5 $"
+  },
+  "niit_thresholds": {"MFJ": 250000, "Single": 200000, "MFS": 125000, "note": "Set by statute (IRC 1411), never inflation-indexed."},
+  "years": {
+    "2026": {
+      "sources": {"tax": "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf", "irmaa": "https://www.cms.gov/newsroom/fact-sheets/2026-medicare-parts-b-premiums-deductibles"},
+      "MFJ": {
+        "brackets": [[24800, 10], [100800, 12], [211400, 22], [403550, 24], [512450, 32], [768700, 35], [null, 37]],
+        "ltcg_limits": [98900, 613700],
+        "std_deduction": 32200,
+        "age65_deduction": 1650,
+        "irmaa_thresholds": [[218000, 1], [274000, 2], [342000, 3], [410000, 4], [750000, 5]]
+      },
+      "Single": {
+        "brackets": [[12400, 10], [50400, 12], [105700, 22], [201775, 24], [256225, 32], [640600, 35], [null, 37]],
+        "ltcg_limits": [49450, 545500],
+        "std_deduction": 16100,
+        "age65_deduction": 2050,
+        "irmaa_thresholds": [[109000, 1], [137000, 2], [171000, 3], [205000, 4], [500000, 5]]
+      },
+      "MFS": {
+        "brackets": [[12400, 10], [50400, 12], [105700, 22], [201775, 24], [256225, 32], [384350, 35], [null, 37]],
+        "ltcg_limits": [49450, 306850],
+        "std_deduction": 16100,
+        "age65_deduction": 1650,
+        "irmaa_thresholds": [[109000, 4], [391000, 5]]
+      },
+      "irmaa_part_b_monthly": [81.2, 202.9, 324.6, 446.3, 487.0],
+      "irmaa_part_d_monthly": [14.5, 37.5, 60.4, 83.3, 91.0]
+    },
+    "2027": {
+      "sources": {"tax": "https://www.irs.gov/pub/irs-drop/rp-26-35.pdf", "irmaa": "https://www.humana.com/medicare/medicare-resources/irmaa"},
+      "MFJ": {
+        "brackets": [[25600, 10], [104050, 12], [218250, 22], [416650, 24], [529100, 32], [793650, 35], [null, 37]],
+        "ltcg_limits": [102100, 633600],
+        "std_deduction": 33200,
+        "age65_deduction": 1700,
+        "irmaa_thresholds": [[224000, 1], [282000, 2], [354000, 3], [424000, 4], [750000, 5]]
+      },
+      "Single": {
+        "brackets": [[12800, 10], [52025, 12], [109125, 22], [208325, 24], [264550, 32], [661375, 35], [null, 37]],
+        "ltcg_limits": [51050, 563200],
+        "std_deduction": 16600,
+        "age65_deduction": 2100,
+        "irmaa_thresholds": [[112000, 1], [141000, 2], [177000, 3], [212000, 4], [500000, 5]]
+      },
+      "MFS": {
+        "brackets": [[12800, 10], [52025, 12], [109125, 22], [208325, 24], [264550, 32], [396825, 35], [null, 37]],
+        "ltcg_limits": [51050, 316800],
+        "std_deduction": 16600,
+        "age65_deduction": 1700,
+        "irmaa_thresholds": [[112000, 4], [388000, 5]]
+      },
+      "irmaa_part_b_monthly": [83.7, 209.4, 335.0, 460.6, 502.4],
+      "irmaa_part_d_monthly": [15.4, 39.7, 64.0, 88.3, 96.4]
+    }
+  }
+}
